@@ -5,20 +5,16 @@
 //
 // It reads data/onet-raw/*.csv, keeps only what the chatbot needs,
 // empties the 7 tables, and fills them again. Safe to run more than once.
+//
+// Export mode (no database needed): writes the same rows as JSON files
+// to data/processed/, so the dataset can be shared in the repo.
+//   node scripts/load-onet.mjs --export
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { parse } from "csv-parse/sync";
 import { createClient } from "@supabase/supabase-js";
 
-const url = process.env.SUPABASE_URL;
-const secretKey = process.env.SUPABASE_SECRET_KEY;
-if (!url || !secretKey) {
-  console.error("Missing SUPABASE_URL or SUPABASE_SECRET_KEY in .env.local");
-  process.exit(1);
-}
-// The secret key can write to the database. It is used only in this local
-// script and on the server, never in the browser.
-const supabase = createClient(url, secretKey, { auth: { persistSession: false } });
+const exportOnly = process.argv.includes("--export");
 
 const RAW = "data/onet-raw";
 const readCsv = (name) =>
@@ -122,7 +118,38 @@ const related = readCsv("related_occupations")
     rank: Number.parseInt(row["Index"]),
   }));
 
+const childTables = {
+  occupation_tasks: tasks,
+  occupation_skills: skills,
+  occupation_knowledge: knowledge,
+  occupation_education: education,
+  occupation_interests: interests,
+  related_occupations: related,
+};
+
+// ---- Export mode: write JSON files and stop ----
+
+if (exportOnly) {
+  const OUT = "data/processed";
+  mkdirSync(OUT, { recursive: true });
+  for (const [table, rows] of Object.entries({ occupations, ...childTables })) {
+    writeFileSync(`${OUT}/${table}.json`, JSON.stringify(rows));
+    console.log(`  ${OUT}/${table}.json: ${rows.length} rows`);
+  }
+  process.exit(0);
+}
+
 // ---- Write to Supabase ----
+
+const url = process.env.SUPABASE_URL;
+const secretKey = process.env.SUPABASE_SECRET_KEY;
+if (!url || !secretKey) {
+  console.error("Missing SUPABASE_URL or SUPABASE_SECRET_KEY in .env.local");
+  process.exit(1);
+}
+// The secret key can write to the database. It is used only in this local
+// script, never in the website.
+const supabase = createClient(url, secretKey, { auth: { persistSession: false } });
 
 async function insertInBatches(table, rows) {
   const size = 1000;
@@ -132,15 +159,6 @@ async function insertInBatches(table, rows) {
   }
   console.log(`  ${table}: ${rows.length} rows`);
 }
-
-const childTables = {
-  occupation_tasks: tasks,
-  occupation_skills: skills,
-  occupation_knowledge: knowledge,
-  occupation_education: education,
-  occupation_interests: interests,
-  related_occupations: related,
-};
 
 try {
   console.log("Emptying tables...");

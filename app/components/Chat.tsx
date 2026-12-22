@@ -6,9 +6,9 @@ type Source = { soc_code: string; title: string };
 type Message = { id: number; role: "user" | "assistant"; content: string; sources?: Source[] };
 
 const EXAMPLES = [
-  "I like working outdoors. What careers fit me?",
-  "What does a data analyst do, and what skills do I need?",
-  "What education do I need to become a registered nurse?",
+  "What does a data analyst do?",
+  "What skills do I need to become a nurse?",
+  "What careers fit someone who likes working outdoors?",
 ];
 
 // Shown in order while we wait, so the user knows the coach is working.
