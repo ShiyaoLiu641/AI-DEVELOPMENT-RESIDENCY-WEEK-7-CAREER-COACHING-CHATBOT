@@ -18,6 +18,7 @@ Built for Week 7 of the Tech Fleet AI Development Residency.
 - **Cites its sources.** Every occupation in an answer shows its O*NET code, and the source links under each answer open that job on O*NET OnLine.
 - **Says "I don't know".** If the data has no answer, the coach says so instead of guessing.
 - **Coaches, not just answers.** It asks a clarifying question when a request is vague (for example "teacher"), suggests related careers, and ends with a next step.
+- **Builds a career plan.** After a chat, the "Build my career plan" button turns the conversation into goals, careers to explore, skills, education and next steps.
 - **Clear progress.** A 3-step indicator shows what the coach is doing while you wait.
 - **Accessible.** Works with a keyboard and screen reader, has visible labels and focus, and supports dark mode.
 
