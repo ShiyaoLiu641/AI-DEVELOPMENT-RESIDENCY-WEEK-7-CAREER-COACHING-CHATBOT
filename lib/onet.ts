@@ -48,6 +48,18 @@ export async function outdoorOccupations(maxResults = 6): Promise<OccupationMatc
   return data ?? [];
 }
 
+// Look up occupations by their O*NET codes (e.g. ones cited earlier in the chat).
+export async function getOccupationsByCodes(codes: string[]): Promise<OccupationMatch[]> {
+  if (codes.length === 0) return [];
+  const { data, error } = await supabase
+    .from("occupations")
+    .select("soc_code, title, description, job_zone, outdoor_score")
+    .in("soc_code", codes);
+  if (error) throw new Error(`occupation lookup failed: ${error.message}`);
+  // Keep the order the codes were given in.
+  return codes.flatMap((code) => (data ?? []).filter((o) => o.soc_code === code));
+}
+
 // Everything the coach needs to talk about one occupation.
 export async function getOccupationDetails(match: OccupationMatch): Promise<OccupationDetails> {
   const code = match.soc_code;
