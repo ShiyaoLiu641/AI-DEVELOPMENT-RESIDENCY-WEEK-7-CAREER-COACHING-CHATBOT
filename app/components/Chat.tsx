@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 type Source = { soc_code: string; title: string };
-type Message = { id: number; role: "user" | "assistant"; content: string; sources?: Source[] };
+type Mode = "chat" | "plan";
+type Message = { id: number; role: "user" | "assistant"; content: string; sources?: Source[]; mode?: Mode };
 
 const EXAMPLES = [
   "What does a data analyst do?",
@@ -12,7 +13,12 @@ const EXAMPLES = [
 ];
 
 // Shown in order while we wait, so the user knows the coach is working.
-const PROGRESS_STEPS = ["Understanding your question…", "Searching O*NET career data…", "Writing your answer…"];
+const PROGRESS_STEPS: Record<Mode, string[]> = {
+  chat: ["Understanding your question…", "Searching O*NET career data…", "Writing your answer…"],
+  plan: ["Reviewing our conversation…", "Gathering O*NET details…", "Writing your career plan…"],
+};
+
+const PLAN_REQUEST = "Build my career plan";
 
 const MAX_LENGTH = 2000;
 
@@ -21,6 +27,7 @@ export default function Chat() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [progressStep, setProgressStep] = useState(0);
+  const [mode, setMode] = useState<Mode>("chat");
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(1);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -41,15 +48,19 @@ export default function Chat() {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages, loading, error]);
 
-  async function send(history: Message[]) {
+  async function send(history: Message[], requestMode: Mode) {
     setLoading(true);
+    setMode(requestMode);
     setProgressStep(0);
     setError(null);
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history.map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({
+          mode: requestMode,
+          messages: history.map(({ role, content }) => ({ role, content })),
+        }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.reply) {
@@ -74,14 +85,19 @@ export default function Chat() {
     }
   }
 
-  function ask(text: string) {
+  function ask(text: string, requestMode: Mode = "chat") {
     const question = text.trim();
     if (!question || loading) return;
-    const history: Message[] = [...messages, { id: nextId.current++, role: "user", content: question }];
+    const history: Message[] = [
+      ...messages,
+      { id: nextId.current++, role: "user", content: question, mode: requestMode },
+    ];
     setMessages(history);
-    setInput("");
-    send(history);
+    if (requestMode === "chat") setInput("");
+    send(history, requestMode);
   }
+
+  const hasCoachReply = messages.some((m) => m.role === "assistant");
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -186,9 +202,9 @@ export default function Chat() {
           <div role="status" className="flex items-center gap-3 text-slate-700 dark:text-slate-300">
             <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-blue-700 motion-reduce:animate-none" />
             <span>
-              {PROGRESS_STEPS[progressStep]}{" "}
+              {PROGRESS_STEPS[mode][progressStep]}{" "}
               <span className="text-sm text-slate-600 dark:text-slate-400">
-                (step {progressStep + 1} of {PROGRESS_STEPS.length})
+                (step {progressStep + 1} of {PROGRESS_STEPS[mode].length})
               </span>
             </span>
           </div>
@@ -201,7 +217,7 @@ export default function Chat() {
             </p>
             <button
               type="button"
-              onClick={() => send(messages)}
+              onClick={() => send(messages, messages[messages.length - 1]?.mode ?? "chat")}
               className="mt-2 min-h-9 rounded-md border border-red-400 px-3 text-sm font-medium hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 dark:hover:bg-red-900"
             >
               Try again
@@ -212,6 +228,21 @@ export default function Chat() {
       </div>
 
       <form onSubmit={handleSubmit} className="border-t border-slate-200 p-4 dark:border-slate-700">
+        {hasCoachReply && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <button
+              type="button"
+              onClick={() => ask(PLAN_REQUEST, "plan")}
+              disabled={loading}
+              className="min-h-10 rounded-lg border border-blue-700 px-4 font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-slate-400 disabled:text-slate-500 dark:border-blue-300 dark:text-blue-300 dark:hover:bg-slate-800"
+            >
+              Build my career plan
+            </button>
+            <span className="text-sm text-slate-600 dark:text-slate-400">
+              Turns this conversation into goals, skills and next steps.
+            </span>
+          </div>
+        )}
         <label htmlFor="question" className="block text-sm font-medium text-slate-800 dark:text-slate-200">
           Your question
         </label>

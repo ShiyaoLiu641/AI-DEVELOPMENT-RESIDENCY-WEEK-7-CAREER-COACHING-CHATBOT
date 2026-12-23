@@ -5,6 +5,7 @@
 import {
   searchOccupations,
   outdoorOccupations,
+  getOccupationsByCodes,
   getOccupationDetails,
   type OccupationMatch,
   type OccupationDetails,
@@ -14,6 +15,7 @@ import { callModel, type ChatMessage } from "@/lib/openrouter";
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 2000;
 const DETAILED_RESULTS = 3;
+const SOC_CODE = /\b\d{2}-\d{4}\.\d{2}\b/g;
 
 type IncomingMessage = { role: "user" | "assistant"; content: string };
 
@@ -126,6 +128,32 @@ function formatRecords(matches: OccupationMatch[], details: OccupationDetails[])
     .join("\n\n");
 }
 
+// --- Plan mode: careers already discussed in this chat ----------------------
+
+// Most recent first, so the plan focuses on what the user looked at last.
+function citedCodes(messages: IncomingMessage[], limit: number): string[] {
+  const codes: string[] = [];
+  for (const m of [...messages].reverse()) {
+    if (m.role !== "assistant") continue;
+    for (const code of m.content.match(SOC_CODE) ?? []) {
+      if (!codes.includes(code)) codes.push(code);
+    }
+  }
+  return codes.slice(0, limit);
+}
+
+const PLAN_PROMPT = `Now write the user a short career plan based on this conversation.
+Use ONLY the user's own stated goals and the O*NET records below. Do not invent facts.
+Use these headings in bold, each followed by short bullet points:
+**Your goals** (what the user said they want or enjoy; if they said little, say so)
+**Careers to explore** (1-3 occupations from the records, each with its code in brackets and one line on why it fits)
+**Skills to build** (the most important skills from the records)
+**Education and preparation** (from the education and preparation data)
+**Next steps** (3 concrete actions, such as exploring a related career or building a skill)
+**Not in my data** (pay and job outlook; suggest the U.S. Bureau of Labor Statistics)
+If no occupations were discussed yet, do not write a plan. Instead ask what the user enjoys and which jobs interest them.
+Keep it under 250 words.`;
+
 // --- Step 3: answer from the records only ------------------------------------
 
 const COACH_PROMPT = `You are a friendly, practical career coach.
@@ -148,6 +176,7 @@ export async function POST(request: Request) {
   }
 
   const messages = parseMessages(body);
+  const wantsPlan = (body as { mode?: unknown }).mode === "plan";
   if (!messages) {
     return Response.json(
       { error: "Send { messages: [...] } ending with a user message." },
@@ -156,15 +185,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const plan = await planSearch(messages);
-    const { matches, details } = await retrieve(plan);
+    let matches: OccupationMatch[];
+    let details: OccupationDetails[];
+    if (wantsPlan) {
+      matches = await getOccupationsByCodes(citedCodes(messages, DETAILED_RESULTS));
+      details = await Promise.all(matches.map(getOccupationDetails));
+    } else {
+      ({ matches, details } = await retrieve(await planSearch(messages)));
+    }
     const records = formatRecords(matches, details);
 
     const conversation: ChatMessage[] = [
-      { role: "system", content: `${COACH_PROMPT}\n\n## O*NET records\n${records}` },
+      {
+        role: "system",
+        content: `${COACH_PROMPT}${wantsPlan ? `\n\n${PLAN_PROMPT}` : ""}\n\n## O*NET records\n${records}`,
+      },
       ...messages,
     ];
-    const reply = await callModel(conversation);
+    const maxTokens = wantsPlan ? 1200 : 900;
+    const reply = await callModel(conversation, { maxTokens });
 
     // Sources = the occupations the reply actually cites (fallback: the detailed ones).
     const cited = matches.filter((m) => reply.includes(m.soc_code));
